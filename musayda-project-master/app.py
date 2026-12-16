@@ -1,53 +1,69 @@
-from flask import Flask,render_template, request
-import dataset
+import os
+import sqlite3
 
+from flask import Flask, redirect, render_template, request, url_for
 
 app = Flask(__name__)
-
-# db=dataset.connect("postgres://yowahpfaxtsjoc:89e78de430594fa7bffec234ce5bc8ac9193cef0a864378fd900ddd573d65651@ec2-23-23-244-83.compute-1.amazonaws.com:5432/dbn2rcviq5s3i4")
-
-# table=db["musa3ada_users"]
+DB_PATH = os.environ.get("MUSAYDA_DB", os.path.join(app.root_path, "musayda.db"))
 
 
+def get_db():
+    db = sqlite3.connect(DB_PATH)
+    db.row_factory = sqlite3.Row
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS stories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            phone TEXT NOT NULL,
+            story TEXT NOT NULL
+        )"""
+    )
+    return db
 
 
 @app.route("/")
 def home_page():
-	return render_template("index.html")
+    return render_template("index.html")
 
 
 @app.route("/form")
-def form_date():
-	return render_template("form.html")
-
+def form_page():
+    return render_template("form.html")
 
 
 @app.route("/charitries")
 def charitries_page():
-	return render_template("charitries.html")
+    return render_template("charitries.html")
 
 
-
-
-@app.route("/form_posts",methods=["POST"])
+@app.route("/form_posts", methods=["POST"])
 def form_posts():
-	user_name = request.form["name"]
-	user_email= request.form["Email"]
-	user_phonenumber = request.form["phone_number"]
-	user_status = request.form["msg"]
+    values = [
+        request.form.get(field, "").strip()
+        for field in ("name", "Email", "phone_number", "msg")
+    ]
+    if not all(values):
+        return render_template("form.html", error="Please fill in all the fields."), 400
 
-	# user1 = table.insert(dict(username=user_name,Email=user_email,phonenumber=user_phonenumber,user_info=user_status))
-
-	# user2= table.find()
-
-	# user_list=list(user2)
-
-	
+    db = get_db()
+    with db:
+        db.execute(
+            "INSERT INTO stories (name, email, phone, story) VALUES (?, ?, ?, ?)",
+            values,
+        )
+    db.close()
+    return redirect(url_for("display"))
 
 
 @app.route("/display_stories")
 def display():
-	return render_template("view.html")
+    # Email and phone are private, so the public page gets the name and story only.
+    db = get_db()
+    stories = db.execute("SELECT name, story FROM stories ORDER BY id DESC").fetchall()
+    db.close()
+    return render_template("view.html", stories=stories)
+
 
 if __name__ == "__main__":
-	app.run(port=5555)
+    app.run(port=5555)
